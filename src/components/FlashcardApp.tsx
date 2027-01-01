@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { WordCard } from '@/data/words';
 import {
   AppState, getEffectiveCards,
-  loadProfileState, saveProfileState,
+  loadProfileState, saveProfileState, addCustomCards,
   isAdminAuthed, setAdminAuthed,
 } from '@/lib/storage';
 import {
@@ -16,7 +16,7 @@ import {
 } from '@/lib/profiles';
 import Flashcard from './Flashcard';
 import ProgressBar from './ProgressBar';
-import AddCardModal from './AddCardModal';
+import AddContentModal from './AddContentModal';
 import AdminLoginModal from './AdminLoginModal';
 import SearchBar from './SearchBar';
 
@@ -107,8 +107,10 @@ export default function FlashcardApp() {
     if (flashState.currentIndex < allCards.length - 1) goToIndex(flashState.currentIndex + 1);
   }
 
-  function addCard(newCard: WordCard) {
-    persistFlash({ customCards: [...flashState.customCards, newCard] }, flashState);
+  function addCards(cards: WordCard[]): boolean {
+    if (!addCustomCards(cards)) return false;
+    setFlashState((s) => ({ ...s, customCards: [...s.customCards, ...cards] }));
+    return true;
   }
 
   function resetProgress() {
@@ -271,7 +273,9 @@ export default function FlashcardApp() {
         )}
       </main>
 
-      {showAddModal && <AddCardModal onAdd={addCard} onClose={() => setShowAddModal(false)} />}
+      {showAddModal && (
+        <AddContentModal existingCards={allCards} onAdd={addCards} onClose={() => setShowAddModal(false)} />
+      )}
       {showAdminModal && (
         <AdminLoginModal
           onSuccess={() => { setAdminAuthed(); setIsAdmin(true); }}

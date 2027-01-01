@@ -89,9 +89,11 @@ export default function Flashcard({ card, isFlipped, onFlip }: FlashcardProps) {
 
             <p className="text-sm text-gray-600 leading-relaxed line-clamp-2">{card.definition}</p>
 
-            <p className="text-xs text-gray-400 italic border-l-2 border-indigo-200 pl-3 line-clamp-2">
-              &ldquo;{card.example}&rdquo;
-            </p>
+            {card.example && (
+              <p className="text-xs text-gray-400 italic border-l-2 border-indigo-200 pl-3 line-clamp-2">
+                &ldquo;{card.example}&rdquo;
+              </p>
+            )}
           </div>
         </div>
 
