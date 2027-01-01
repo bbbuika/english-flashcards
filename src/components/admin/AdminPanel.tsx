@@ -6,9 +6,10 @@ import { WordCard } from '@/data/words';
 import {
   AppState, loadState, saveState, getEffectiveCards,
   isAdminAuthed, setAdminAuthed, clearAdminAuth,
-  exportJSON, exportCSV, parseImportFile,
+  exportJSON, exportCSV, addCustomCards,
 } from '@/lib/storage';
 import { ADMIN_PASSWORD } from '@/components/AdminLoginModal';
+import AddContentModal from '@/components/AddContentModal';
 import AdminEditModal from './AdminEditModal';
 
 const PAGE_SIZE = 25;
@@ -29,11 +30,9 @@ export default function AdminPanel() {
   const [page, setPage] = useState(1);
   const [editCard, setEditCard] = useState<WordCard | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [importError, setImportError] = useState('');
-  const [importSuccess, setImportSuccess] = useState('');
+  const [showAddModal, setShowAddModal] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setAuthed(isAdminAuthed());
@@ -135,25 +134,15 @@ export default function AdminPanel() {
     persist({ deletedIds: state.deletedIds.filter((d) => d !== id) });
   }
 
-  // ── Import / Export ───────────────────────────────────────
+  // ── Add / Export ───────────────────────────────────────
 
   function handleExportJSON() { exportJSON(allCards); setShowExportMenu(false); }
   function handleExportCSV() { exportCSV(allCards); setShowExportMenu(false); }
 
-  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !state) return;
-    e.target.value = '';
-    setImportError('');
-    setImportSuccess('');
-    const text = await file.text();
-    const cards = parseImportFile(text, file.name);
-    if (!cards || cards.length === 0) {
-      setImportError('Could not parse file. Use a JSON array or CSV exported from this app.');
-      return;
-    }
-    persist({ customCards: [...state.customCards, ...cards] });
-    setImportSuccess(`Imported ${cards.length} card${cards.length !== 1 ? 's' : ''} successfully.`);
+  function handleAdd(cards: WordCard[]): boolean {
+    if (!addCustomCards(cards)) return false;
+    setState(loadState());
+    return true;
   }
 
   // ── Auth gate ─────────────────────────────────────────────
@@ -296,18 +285,16 @@ export default function AdminPanel() {
 
           <div className="flex-1" />
 
-          {/* Import */}
+          {/* Add content */}
           <button
-            onClick={() => fileRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm font-medium text-gray-600 hover:bg-gray-50 shadow-sm transition-colors"
+            onClick={() => setShowAddModal(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 shadow-sm transition-colors"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            Import
+            Add content
           </button>
-          <input ref={fileRef} type="file" accept=".json,.csv" className="hidden" onChange={handleImport} />
 
           {/* Export */}
           <div ref={exportRef} className="relative">
@@ -338,23 +325,6 @@ export default function AdminPanel() {
             )}
           </div>
         </div>
-
-        {/* Import feedback */}
-        {importError && (
-          <div className="bg-rose-50 border border-rose-200 text-rose-700 text-sm px-4 py-3 rounded-xl">
-            {importError}
-          </div>
-        )}
-        {importSuccess && (
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm px-4 py-3 rounded-xl flex items-center justify-between">
-            {importSuccess}
-            <button onClick={() => setImportSuccess('')} className="text-emerald-500 hover:text-emerald-700">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-        )}
 
         {/* ── Card Table ── */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
@@ -500,6 +470,11 @@ export default function AdminPanel() {
           </div>
         )}
       </div>
+
+      {/* ── Add modal ── */}
+      {showAddModal && (
+        <AddContentModal existingCards={allCards} onAdd={handleAdd} onClose={() => setShowAddModal(false)} />
+      )}
 
       {/* ── Edit modal ── */}
       {editCard && (

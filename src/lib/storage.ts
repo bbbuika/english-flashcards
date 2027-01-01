@@ -7,19 +7,67 @@ export function profileStateKey(profileId: string): string {
   return `flashcard-state-${profileId}`;
 }
 
+/**
+ * Cards are shared by every profile and live under STORAGE_KEY, where the admin
+ * panel and the games also read them. A profile's own key holds only progress.
+ */
 export function loadProfileState(profileId: string): AppState {
+  const shared = loadState();
+  let state = shared;
   try {
     const raw = localStorage.getItem(profileStateKey(profileId));
-    if (raw) return { ...EMPTY, ...JSON.parse(raw) };
-    // Migrate legacy single-user state into first profile
-    const legacy = localStorage.getItem(STORAGE_KEY);
-    if (legacy) return { ...EMPTY, ...JSON.parse(legacy) };
+    // Without a saved profile, legacy single-user progress carries over from `shared`
+    if (raw) state = { ...shared, ...pickProgress({ ...EMPTY, ...JSON.parse(raw) }) };
   } catch {}
-  return { ...EMPTY };
+  // Cards may have been deleted in the admin panel since the last visit
+  const lastIndex = Math.max(0, getEffectiveCards(state).length - 1);
+  return { ...state, currentIndex: Math.min(state.currentIndex, lastIndex) };
 }
 
 export function saveProfileState(profileId: string, state: AppState): void {
-  localStorage.setItem(profileStateKey(profileId), JSON.stringify(state));
+  localStorage.setItem(profileStateKey(profileId), JSON.stringify(pickProgress(state)));
+}
+
+function pickProgress({ knownIds, unknownIds, currentIndex }: AppState) {
+  return { knownIds, unknownIds, currentIndex };
+}
+
+/** Adds cards to the shared deck. Returns false if the browser refused to store them. */
+export function addCustomCards(cards: WordCard[]): boolean {
+  const state = loadState();
+  try {
+    saveState({ ...state, customCards: [...state.customCards, ...cards] });
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * Cards added from the deck used to be saved inside the profile, out of reach of
+ * the games and the admin panel. Move them to the shared deck. Only `custom-` ids
+ * came from there; other cards in a profile are stale copies of shared ones.
+ */
+function migrateProfileCards(shared: AppState): AppState {
+  const keys = Object.keys(localStorage).filter((k) => k.startsWith(profileStateKey('')));
+  let state = shared;
+  const migrated: [string, string][] = [];
+  for (const key of keys) {
+    try {
+      const saved = { ...EMPTY, ...JSON.parse(localStorage.getItem(key) ?? '{}') } as AppState;
+      if (saved.customCards.length === 0) continue;
+      const present = new Set(state.customCards.map((c) => c.id));
+      const missing = saved.customCards.filter((c) => c.id.startsWith('custom-') && !present.has(c.id));
+      state = { ...state, customCards: [...state.customCards, ...missing] };
+      migrated.push([key, JSON.stringify(pickProgress(saved))]);
+    } catch {}
+  }
+  if (migrated.length > 0) {
+    try {
+      // Save the shared deck first so a failure never loses a card
+      saveState(state);
+      migrated.forEach(([key, value]) => localStorage.setItem(key, value));
+    } catch {}
+  }
+  return state;
 }
 
 export interface AppState {
@@ -41,11 +89,12 @@ const EMPTY: AppState = {
 };
 
 export function loadState(): AppState {
+  let state = { ...EMPTY };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...EMPTY, ...JSON.parse(raw) };
+    if (raw) state = { ...EMPTY, ...JSON.parse(raw) };
   } catch {}
-  return { ...EMPTY };
+  return migrateProfileCards(state);
 }
 
 export function saveState(state: AppState): void {
@@ -94,58 +143,4 @@ function download(blob: Blob, name: string): void {
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-// ── Import helpers ──────────────────────────────────────────
-
-export function parseImportFile(text: string, filename: string): WordCard[] | null {
-  try {
-    if (filename.endsWith('.json')) {
-      const data = JSON.parse(text);
-      if (!Array.isArray(data)) return null;
-      return data.map(normalizeImported);
-    }
-    if (filename.endsWith('.csv')) {
-      const lines = text.trim().split('\n');
-      const headers = parseCSVRow(lines[0]);
-      return lines.slice(1).map((line) => {
-        const values = parseCSVRow(line);
-        const obj: Record<string, string> = {};
-        headers.forEach((h, i) => { obj[h.trim()] = values[i] ?? ''; });
-        return normalizeImported(obj);
-      });
-    }
-    return null;
-  } catch { return null; }
-}
-
-function normalizeImported(obj: Record<string, string>): WordCard {
-  return {
-    id: `import-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    word: obj.word ?? '',
-    definition: obj.definition ?? '',
-    example: obj.example ?? '',
-    turkish: obj.turkish ?? '',
-    imageUrl: obj.imageUrl || undefined,
-    isCustom: true,
-  };
-}
-
-function parseCSVRow(row: string): string[] {
-  const result: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < row.length; i++) {
-    const ch = row[i];
-    if (ch === '"') {
-      if (inQuotes && row[i + 1] === '"') { current += '"'; i++; }
-      else inQuotes = !inQuotes;
-    } else if (ch === ',' && !inQuotes) {
-      result.push(current); current = '';
-    } else {
-      current += ch;
-    }
-  }
-  result.push(current);
-  return result;
 }
